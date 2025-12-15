@@ -1,0 +1,158 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  name              String?
+  role              String   @default("user")
+  department        String?
+  isActive          Boolean  @default(true)
+  lastLogin         DateTime?
+  riskScore         Float    @default(0.0)
+  mfaEnabled        Boolean  @default(false)
+  password          String?
+  totpSecret        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  
+  // Relations
+  authEvents         AuthenticationEvent[]
+  accessRequests     AccessRequest[]
+  devices           UserDevice[]
+  sessions          UserSession[]
+  
+  @@map("users")
+}
+
+model AuthenticationEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  timestamp       DateTime @default(now())
+  ipAddress       String
+  userAgent       String?
+  deviceFingerprint String?
+  location        String?
+  riskScore       Float
+  authMethod      String   // password, mfa, adaptive
+  status          String   // success, failure, blocked
+  factors         String   // JSON string of factors used
+  reason          String?  // why additional factors were required
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("authentication_events")
+}
+
+model UserDevice {
+  id              String   @id @default(cuid())
+  userId          String
+  deviceId        String
+  deviceName      String?
+  deviceType      String   // mobile, desktop, tablet
+  os              String?
+  browser         String?
+  isTrusted       Boolean  @default(false)
+  lastSeen        DateTime @default(now())
+  complianceScore Float    @default(0.0)
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, deviceId])
+  @@map("user_devices")
+}
+
+model UserSession {
+  id              String   @id @default(cuid())
+  userId          String
+  sessionToken    String   @unique
+  startTime       DateTime @default(now())
+  lastActivity    DateTime @default(now())
+  ipAddress       String
+  deviceFingerprint String?
+  isActive        Boolean  @default(true)
+  riskLevel       String   @default("low") // low, medium, high, critical
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_sessions")
+}
+
+model AccessPolicy {
+  id              String   @id @default(cuid())
+  name            String
+  description     String?
+  policyType      String   // rbac, abac, pbac
+  targetResources String   // JSON string of resources this applies to
+  conditions      String   // JSON string of conditions
+  effect          String   // allow, deny
+  priority        Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relations
+  requests        AccessRequest[]
+  
+  @@map("access_policies")
+}
+
+model AccessRequest {
+  id              String   @id @default(cuid())
+  userId          String
+  policyId        String?
+  resource        String
+  action          String   // read, write, execute, delete
+  context         String   // JSON string of request context
+  decision        String   // allow, deny
+  reason          String?
+  timestamp       DateTime @default(now())
+  processedBy     String   // adaptive, zero-trust, llm, manual
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  policy          AccessPolicy? @relation(fields: [policyId], references: [id])
+  
+  @@map("access_requests")
+}
+
+model PolicyTranslation {
+  id              String   @id @default(cuid())
+  businessRequirement String
+  generatedPolicy String
+  policyType      String
+  language        String   // abac-xml, azure-policy, etc.
+  status          String   // draft, verified, deployed, rejected
+  verificationResults String? // JSON string of verification results
+  llmResponse     String?  // Raw LLM response for analysis
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@map("policy_translations")
+}
+
+model ThreatIntelligence {
+  id              String   @id @default(cuid())
+  ipAddress       String   @unique
+  threatType      String   // malicious, suspicious, clean
+  confidence      Float
+  source          String?
+  firstSeen       DateTime @default(now())
+  lastSeen        DateTime @default(now())
+  isActive        Boolean  @default(true)
+  
+  @@map("threat_intelligence")
+}
